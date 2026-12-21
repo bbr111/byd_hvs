@@ -54,6 +54,9 @@ class BYDHVSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except bydhvs.BYDHVSConnectionError as e:
                     _LOGGER.error("Error connecting to the BYD battery: %s", e)
                     errors["base"] = "cannot_connect"
+                except bydhvs.BYDHVSError as e:
+                    _LOGGER.error("Unexpected BYD battery error: %s", e)
+                    errors["base"] = "unknown"
                 except ValueError as e:
                     _LOGGER.exception("Validation error: %s", e)
                     errors["base"] = "unknown"
