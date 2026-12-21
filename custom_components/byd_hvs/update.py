@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -23,10 +22,9 @@ import aiohttp
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import PlatformNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import (
@@ -35,7 +33,8 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, signal_coordinator_ready
+from .const import DOMAIN
+from .coordinator import BYDHVSConfigEntry, BYDHVSDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -218,14 +217,16 @@ class BYDFirmwareCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: BYDHVSConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the firmware update entities (disabled by default)."""
-    serial = config_entry.unique_id or config_entry.data.get("serial_number")
-    if not serial:
-        battery_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id, {})
-        serial = getattr(battery_data.get("battery"), "hvs_serial", "")
+    battery_coordinator = config_entry.runtime_data
+    serial = (
+        config_entry.unique_id
+        or config_entry.data.get("serial_number")
+        or getattr(battery_coordinator.battery, "hvs_serial", "")
+    )
     if not serial:
         raise PlatformNotReady("Serial number of the BYD battery not known yet")
 
@@ -250,15 +251,13 @@ class BYDFirmwareUpdateEntity(CoordinatorEntity[BYDFirmwareCoordinator], UpdateE
     def __init__(
         self,
         coordinator: BYDFirmwareCoordinator,
-        entry: ConfigEntry,
+        entry: BYDHVSConfigEntry,
         serial: str,
         key: str,
     ) -> None:
         """Initialize the entity."""
         super().__init__(coordinator)
         self._entry = entry
-        self._battery_unsub: Callable[[], None] | None = None
-        self._subscribed_to: DataUpdateCoordinator | None = None
         self._kind, self._data_key, self._attr_name = FIRMWARE_TYPES[key]
         # Shown in Settings -> Updates next to the version; without it both
         # entries only show the (identical) device name.
@@ -276,44 +275,16 @@ class BYDFirmwareUpdateEntity(CoordinatorEntity[BYDFirmwareCoordinator], UpdateE
     async def async_added_to_hass(self) -> None:
         """Start the firmware check and follow the battery data."""
         await super().async_added_to_hass()
+        # Subscribe directly to the battery coordinator stored on runtime_data
+        # so installed_version refreshes whenever the battery is polled.
         self.async_on_remove(
-            async_dispatcher_connect(
-                self.hass,
-                signal_coordinator_ready(self._entry.entry_id),
-                self._async_battery_ready,
-            )
+            self._battery_coordinator.async_add_listener(self.async_write_ha_state)
         )
-        self.async_on_remove(self._async_unsubscribe_battery)
-        self._async_battery_ready()
         self.hass.async_create_task(self.coordinator.async_start())
 
-    @callback
-    def _async_unsubscribe_battery(self) -> None:
-        if self._battery_unsub is not None:
-            self._battery_unsub()
-            self._battery_unsub = None
-        self._subscribed_to = None
-
-    @callback
-    def _async_battery_ready(self) -> None:
-        """Subscribe to the battery coordinator for the installed version."""
-        battery_coordinator = self._battery_coordinator
-        if battery_coordinator is None or battery_coordinator is self._subscribed_to:
-            return
-        self._async_unsubscribe_battery()
-        self._subscribed_to = battery_coordinator
-        self._battery_unsub = battery_coordinator.async_add_listener(
-            self.async_write_ha_state
-        )
-        self.async_write_ha_state()
-
     @property
-    def _battery_coordinator(self) -> DataUpdateCoordinator | None:
-        return (
-            self.hass.data.get(DOMAIN, {})
-            .get(self._entry.entry_id, {})
-            .get("coordinator")
-        )
+    def _battery_coordinator(self) -> BYDHVSDataUpdateCoordinator:
+        return self._entry.runtime_data
 
     @property
     def _installed(self) -> Version | None:

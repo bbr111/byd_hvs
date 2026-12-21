@@ -1,49 +1,41 @@
 """Sensor platform for the BYD HVS Battery integration."""
 
-from datetime import timedelta
 import logging
 import re
 
-import asyncio
 import bydhvs
-from bydhvs import BYDHVSConnectionError, BYDHVSTimeoutError, BYDHVSError
-
 from homeassistant.components.sensor import SensorEntity
-
 from homeassistant.components.sensor.const import SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    UnitOfElectricCurrent,
-    UnitOfElectricPotential,
-    UnitOfPower,
-    UnitOfEnergy,
-    UnitOfTemperature,
     PERCENTAGE,
     EntityCategory,
+    UnitOfElectricCurrent,
+    UnitOfElectricPotential,
+    UnitOfEnergy,
+    UnitOfPower,
+    UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import PlatformNotReady
-from homeassistant.helpers import device_registry as dr, entity_registry as er
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.util import slugify
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
-    UpdateFailed,
 )
+from homeassistant.util import slugify
 
 from .const import (
-    DEFAULT_SCAN_INTERVAL,
+    AGGREGATE_MODULES,
     DOMAIN,
     SHOW_CELL_TEMPERATURE,
     SHOW_CELL_VOLTAGE,
     SHOW_MODULES,
     SHOW_RESET_COUNTER,
     SHOW_TOWERS,
-    AGGREGATE_MODULES,
-    signal_coordinator_ready,
 )
+from .coordinator import BYDHVSConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -379,118 +371,20 @@ def _tower_module_count(data: dict, tower: dict) -> int:
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: BYDHVSConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up BYD Battery sensors from a config entry."""
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][config_entry.entry_id] = {}
+    coordinator = config_entry.runtime_data
+    byd_hvs = coordinator.battery
+    serial = byd_hvs.hvs_serial
 
-    ip_address = config_entry.data["ip_address"]
-    port = config_entry.data.get("port", 8080)
-    scan_interval = config_entry.data.get("scan_interval", DEFAULT_SCAN_INTERVAL)
     show_cell_voltage = config_entry.data.get(SHOW_CELL_VOLTAGE, True)
     show_cell_temperature = config_entry.data.get(SHOW_CELL_TEMPERATURE, True)
     show_modules = config_entry.data.get(SHOW_MODULES, False)
     show_reset_counter = config_entry.data.get(SHOW_RESET_COUNTER, False)
     show_towers = config_entry.data.get(SHOW_TOWERS, True)
     aggregate_modules = config_entry.data.get(AGGREGATE_MODULES, False)
-
-    byd_hvs = bydhvs.BYDHVS(ip_address, port)
-
-    async def async_update_data():
-        """Fetch data from the BYD HVS battery."""
-        _LOGGER.debug("Starting data retrieval from the BYD HVS Battery")
-
-        try:
-            await byd_hvs.poll()
-            data = byd_hvs.get_data()
-
-            if not data:
-                _LOGGER.warning(
-                    "No data received from BYD HVS, keeping previous values"
-                )
-                return coordinator.data or {}
-
-            # Validate structure
-            if "tower_attributes" not in data or not isinstance(
-                data["tower_attributes"], list
-            ):
-                _LOGGER.warning(
-                    "Malformed data: tower_attributes missing or invalid → %s", data
-                )
-                return coordinator.data or {}
-
-            _LOGGER.debug("Data block: %s", data)
-            _LOGGER.debug("Data retrieval successfully completed")
-
-            return data
-
-        except (BYDHVSConnectionError, BYDHVSTimeoutError) as e:
-            _LOGGER.warning(
-                "Connection/timeout issue with BYD HVS @ %s:%s – %s",
-                ip_address,
-                port,
-                e,
-            )
-            return coordinator.data or {}
-
-        except BYDHVSError as e:
-            _LOGGER.error("General BYD HVS error @ %s:%s – %s", ip_address, port, e)
-            return coordinator.data or {}
-
-        except asyncio.TimeoutError as e:
-            _LOGGER.warning(
-                "Async timeout while polling BYD HVS @ %s:%s – %s", ip_address, port, e
-            )
-            return coordinator.data or {}
-
-        except (ValueError, AttributeError, TypeError) as e:
-            _LOGGER.exception(
-                "Data processing error from BYD HVS @ %s:%s – %s", ip_address, port, e
-            )
-            return coordinator.data or {}
-
-    coordinator = DataUpdateCoordinator(
-        hass,
-        _LOGGER,
-        name="BYD HVS Battery",
-        update_method=async_update_data,
-        update_interval=timedelta(seconds=scan_interval),
-    )
-
-    try:
-        await coordinator.async_config_entry_first_refresh()
-    except UpdateFailed as err:
-        _LOGGER.warning(
-            "Initial data load from BYD HVS failed: %s — sensors will "
-            "update automatically when data becomes available",
-            err,
-        )
-
-    # The serial number is part of every unique_id, but it is only known after
-    # a successful poll. Without a stable fallback the first setup would
-    # register entities as "byd__<sensor>", and a later successful setup would
-    # register them again as "byd_<serial>_<sensor>", leaving orphaned
-    # duplicate entities behind. The config entry unique_id is known without
-    # polling and is set to the battery serial by the config flow.
-    serial = (
-        getattr(byd_hvs, "hvs_serial", "")
-        or config_entry.unique_id
-        or config_entry.data.get("serial_number")
-        or ""
-    )
-    if not serial or not (coordinator.data or {}).get("tower_attributes"):
-        raise PlatformNotReady(
-            "BYD HVS did not return complete data during setup "
-            "(serial number or tower data missing)"
-        )
-    byd_hvs.hvs_serial = serial
-
-    hass.data[DOMAIN][config_entry.entry_id]["coordinator"] = coordinator
-    hass.data[DOMAIN][config_entry.entry_id]["battery"] = byd_hvs
-    # Let the firmware update entities pick up the installed versions.
-    async_dispatcher_send(hass, signal_coordinator_ready(config_entry.entry_id))
 
     sensors: list[SensorEntity] = []
 
