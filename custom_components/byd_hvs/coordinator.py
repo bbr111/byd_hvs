@@ -10,7 +10,10 @@ import bydhvs
 from bydhvs import BYDHVSConnectionError, BYDHVSError, BYDHVSTimeoutError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
 
 from .const import DEFAULT_PORT, DEFAULT_SCAN_INTERVAL, DOMAIN
 
@@ -43,64 +46,56 @@ class BYDHVSDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch fresh data from the BYD HVS battery."""
-        _LOGGER.debug("Starting data retrieval from the BYD HVS Battery")
+        """Fetch fresh data from the BYD HVS battery.
+
+        Raises UpdateFailed on any communication, timeout, or incomplete-data
+        error. Home Assistant handles UpdateFailed in two ways:
+        - During setup (async_config_entry_first_refresh), it converts it to
+          ConfigEntryNotReady and retries setup automatically.
+        - During normal polling, it sets last_update_success = False, logs the
+          outage once, marks all CoordinatorEntity sensors unavailable, and
+          recovers automatically on the next successful poll.
+        """
+        _LOGGER.debug(
+            "Starting data retrieval from BYD HVS @ %s:%s",
+            self.ip_address,
+            self.port,
+        )
 
         try:
             await self.battery.poll()
-            data = self.battery.get_data()
-
-            if not data:
-                _LOGGER.warning(
-                    "No data received from BYD HVS, keeping previous values"
-                )
-                return self.data or {}
-
-            # Validate structure
-            if "tower_attributes" not in data or not isinstance(
-                data["tower_attributes"], list
-            ):
-                _LOGGER.warning(
-                    "Malformed data: tower_attributes missing or invalid → %s", data
-                )
-                return self.data or {}
-
-            _LOGGER.debug("Data block: %s", data)
-            _LOGGER.debug("Data retrieval successfully completed")
-
-            return data
-
-        except (BYDHVSConnectionError, BYDHVSTimeoutError) as err:
-            _LOGGER.warning(
-                "Connection/timeout issue with BYD HVS @ %s:%s – %s",
-                self.ip_address,
-                self.port,
-                err,
-            )
-            return self.data or {}
-
+        except BYDHVSTimeoutError as err:
+            raise UpdateFailed(
+                f"Timeout polling BYD HVS @ {self.ip_address}:{self.port}: {err}"
+            ) from err
+        except BYDHVSConnectionError as err:
+            # Also covers BYDHVSProtocolError (a subclass of BYDHVSConnectionError)
+            # in newer python-bydhvs versions.
+            raise UpdateFailed(
+                f"Connection error polling BYD HVS @ {self.ip_address}:{self.port}: {err}"
+            ) from err
         except BYDHVSError as err:
-            _LOGGER.error(
-                "General BYD HVS error @ %s:%s – %s",
-                self.ip_address,
-                self.port,
-                err,
-            )
-            return self.data or {}
-
+            raise UpdateFailed(
+                f"Error polling BYD HVS @ {self.ip_address}:{self.port}: {err}"
+            ) from err
         except TimeoutError as err:
-            _LOGGER.warning(
-                "Async timeout while polling BYD HVS @ %s:%s – %s",
-                self.ip_address,
-                self.port,
-                err,
-            )
-            return self.data or {}
+            raise UpdateFailed(
+                f"Async timeout polling BYD HVS @ {self.ip_address}:{self.port}: {err}"
+            ) from err
 
-        except (ValueError, AttributeError, TypeError):
-            _LOGGER.exception(
-                "Data processing error from BYD HVS @ %s:%s",
-                self.ip_address,
-                self.port,
+        data = self.battery.get_data()
+        if not data:
+            raise UpdateFailed(
+                f"No data received from BYD HVS @ {self.ip_address}:{self.port}"
             )
-            return self.data or {}
+
+        towers = data.get("tower_attributes")
+        if not isinstance(towers, list) or not towers:
+            raise UpdateFailed(
+                f"Incomplete data from BYD HVS @ {self.ip_address}:{self.port}: "
+                "tower_attributes missing or empty"
+            )
+
+        _LOGGER.debug("Data block: %s", data)
+        _LOGGER.debug("Data retrieval successfully completed")
+        return data
