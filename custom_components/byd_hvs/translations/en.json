@@ -35,7 +35,7 @@
         "data": {
           "scan_interval": "Scan Interval (seconds)",
           "show_cell_voltage": "Show cell voltages",
-          "show_cell_temparature": "Show cell temparatures",
+          "show_cell_temperature": "Show cell temperatures",
           "show_modules": "Show Modulinfo at Cell Level",
           "show_reset_counter": "Reset Cell Counter per Module",
           "show_towers": "Show Tower info",
