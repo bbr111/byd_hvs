@@ -1170,10 +1170,13 @@ class BYDBatterySensor(BYDBaseSensor):
                 tower = towers[self._tower_index]
                 if isinstance(tower, dict):
                     return tower.get(self._sensor_type)
+                # Log the tower counted from 1, matching the log and
+                # exception messages of python-bydhvs and the sensor names
+                # in Home Assistant. The internal index stays 0-based.
                 _LOGGER.warning(
                     "Tower data malformed for sensor '%s' (tower %d): %s",
                     self._sensor_type,
-                    self._tower_index,
+                    self._tower_index + 1,
                     tower,
                 )
             return None
