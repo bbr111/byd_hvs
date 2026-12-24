@@ -13,7 +13,7 @@ This custom integration allows you to monitor and interact with your BYD HVS Bat
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
   - [Manual Installation](#manual-installation)
-  - [Installation via HACS](#installation-via-hacs)
+  - [Installation via HACS / Marketplace](#installation-via-hacs--marketplace)
 - [Configuration](#configuration)
   - [Setup via the User Interface](#setup-via-the-user-interface)
   - [Options](#options)
@@ -72,21 +72,17 @@ This custom integration allows you to monitor and interact with your BYD HVS Bat
 
 Restart Home Assistant: Restart Home Assistant to recognize the new integration.
 
-### Installation via HACS
+### Installation via HACS / Marketplace
 
-Install HACS: If you haven't already, install the Home Assistant Community Store (HACS).
+This integration is part of the default HACS catalog, so you don't need to add it as a custom repository.
 
-Add Custom Repository:
+1. **Open the Marketplace**: In Home Assistant, go to **Settings > Marketplace**. On Home Assistant 2026.10 or older, where HACS is installed separately, open **HACS** instead.
+2. **Find the integration**: Search for **BYD HVS Battery**. You can also open it directly with this button:
 
-In the Home Assistant UI, navigate to HACS.
-Click on the Integrations tab.
-Click the three dots in the top right corner and select Custom repositories.
-Add the URL of this repository and select Integration as the category.
-Install the Integration:
+   [![Open your Home Assistant instance and show the BYD HVS Battery repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=bbr111&repository=byd_hvs&category=integration)
 
-Search for BYD HVS Battery in HACS.
-Click Install to add the integration.
-Restart Home Assistant: Restart your Home Assistant instance.
+3. **Install**: Click **Download** and confirm.
+4. **Restart Home Assistant**: Restart Home Assistant so it loads the new integration.
 
 ## Configuration
 
