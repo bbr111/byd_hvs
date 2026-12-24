@@ -283,7 +283,7 @@ Older versions could create far more cell temperature entities than the battery 
 
 If the BYD battery box (BMU/BMS) is blocked from accessing the Internet, its firmware drops the Ethernet link roughly every 60 seconds for about 20 seconds and then requests a new DHCP lease. This is behavior of the BYD firmware, not of this integration: it also happens with other tools (ioBroker, Be Connect) and regardless of the polling interval. See [#30](https://github.com/bbr111/byd_hvs/issues/30) and the [Photovoltaikforum thread](https://www.photovoltaikforum.com/thread/179268-byd-per-ethernet-in-lan-verbinden/?pageNo=4) (German).
 
-The integration tolerates these interruptions: if a poll fails, the last known values are kept until the next successful update.
+The integration tolerates these interruptions. Up to 0.5.2, if a poll fails, the last known values are kept until the next successful update. Starting with 0.9.0, a failed poll instead marks the sensors as unavailable until the next successful poll.
 
 Workarounds reported by users:
 
