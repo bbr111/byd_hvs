@@ -69,11 +69,13 @@ async def test_setup_entry_raises_not_ready_when_serial_missing(
 
 @pytest.mark.asyncio
 async def test_sensor_availability_on_error_and_recovery(hass: HomeAssistant) -> None:
-    """Sensors become unavailable on polling errors and recover when polling succeeds."""
+    """Sensors keep values for isolated errors and become unavailable after three."""
     fake = FakeBYDHVS(data=make_battery_data(soc=85, power=900))
     entry = make_config_entry()
 
-    with patch("custom_components.byd_hvs.coordinator.bydhvs.BYDHVS", return_value=fake):
+    with patch(
+        "custom_components.byd_hvs.coordinator.bydhvs.BYDHVS", return_value=fake
+    ):
         coordinator = BYDHVSDataUpdateCoordinator(hass, entry)
         await coordinator.async_config_entry_first_refresh()
 
@@ -90,8 +92,17 @@ async def test_sensor_availability_on_error_and_recovery(hass: HomeAssistant) ->
     assert state_sensor.native_value == "0000"
     assert cell_sensor.native_value == 3250
 
-    # Polling timeout -> coordinator marks update failed -> every sensor unavailable.
+    # First two failed polls -> sensors stay available with the last values.
     fake.error = BYDHVSTimeoutError("battery did not reply")
+    for _ in range(2):
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success is True
+        assert all(s.available for s in sensors)
+        assert soc_sensor.native_value == 85
+        assert state_sensor.native_value == "0000"
+        assert cell_sensor.native_value == 3250
+
+    # Third consecutive failed poll -> every sensor becomes unavailable.
     await coordinator.async_refresh()
     assert coordinator.last_update_success is False
     assert all(not s.available for s in sensors)
