@@ -15,7 +15,12 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
-from .const import DEFAULT_PORT, DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import (
+    DEFAULT_PORT,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MAX_CONSECUTIVE_POLL_FAILURES,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +39,9 @@ class BYDHVSDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.port: int = entry.data.get("port", DEFAULT_PORT)
         scan_interval: int = entry.data.get("scan_interval", DEFAULT_SCAN_INTERVAL)
 
+        # Number of failed polls since the last successful one (per battery).
+        self._consecutive_poll_failures = 0
+
         # Single bydhvs client shared with the sensor and update platforms.
         self.battery = bydhvs.BYDHVS(self.ip_address, self.port)
 
@@ -48,14 +56,58 @@ class BYDHVSDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch fresh data from the BYD HVS battery.
 
-        Raises UpdateFailed on any communication, timeout, or incomplete-data
-        error. Home Assistant handles UpdateFailed in two ways:
+        Isolated failures keep the data of the last complete poll, so sensors
+        stay available. Raises UpdateFailed if there is no previous data yet or
+        if MAX_CONSECUTIVE_POLL_FAILURES polls failed in a row.
+        Home Assistant handles UpdateFailed in two ways:
         - During setup (async_config_entry_first_refresh), it converts it to
           ConfigEntryNotReady and retries setup automatically.
         - During normal polling, it sets last_update_success = False, logs the
           outage once, marks all CoordinatorEntity sensors unavailable, and
           recovers automatically on the next successful poll.
         """
+        # Step 1: Fetch and validate a complete set of battery data.
+        try:
+            data = await self._async_fetch_data()
+        except UpdateFailed as failure:
+            # Step 2a: Count the failure. Only consecutive failures add up.
+            self._consecutive_poll_failures += 1
+
+            # Step 2b: Tolerate one or two isolated failures if we already have
+            # complete data. Without previous data (first refresh during setup),
+            # or after too many consecutive failures, raise so HA marks the
+            # update as failed.
+            if (
+                self.data
+                and self._consecutive_poll_failures < MAX_CONSECUTIVE_POLL_FAILURES
+            ):
+                _LOGGER.warning(
+                    "Polling BYD HVS @ %s:%s failed (%d/%d), keeping last values: %s",
+                    self.ip_address,
+                    self.port,
+                    self._consecutive_poll_failures,
+                    MAX_CONSECUTIVE_POLL_FAILURES,
+                    failure.__cause__ if failure.__cause__ is not None else failure,
+                )
+                # self.data is the last complete snapshot; incomplete or missing
+                # data from this failed poll is never published.
+                return self.data
+            raise
+
+        # Step 3: The poll succeeded. Reset the counter and log the recovery
+        # if the previous poll had failed.
+        if self._consecutive_poll_failures > 0:
+            _LOGGER.info(
+                "Polling BYD HVS @ %s:%s recovered after %d failed poll(s)",
+                self.ip_address,
+                self.port,
+                self._consecutive_poll_failures,
+            )
+            self._consecutive_poll_failures = 0
+        return data
+
+    async def _async_fetch_data(self) -> dict[str, Any]:
+        """Poll the battery and return its data after checking completeness."""
         _LOGGER.debug(
             "Starting data retrieval from BYD HVS @ %s:%s",
             self.ip_address,
