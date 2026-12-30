@@ -2,5 +2,6 @@
   "name": "BYD HVS/HMS/LVS Battery",
   "content_in_root": false,
   "homeassistant": "2024.6.0",
-  "zip_release": false
+  "zip_release": true,
+  "filename": "byd_hvs.zip"
 }
