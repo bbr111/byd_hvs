@@ -141,7 +141,7 @@ The integration provides the following sensors:
 - Error Messages
 - ETA (charge/discharge efficiency, total and per tower), shown with 1 decimal
 - All numeric sensors come with a default display precision that matches the resolution delivered by the battery (e.g. cell voltages in whole mV, temperatures in whole °C, current 0.1 A). You can change it per entity in the entity settings.
-- Last Successful Poll: **diagnostic** timestamp sensor (enabled by default) showing when the battery was last read completely. The timestamp is provided by `bydhvs` and is UTC; Home Assistant displays it in the local time zone. Failed polls do not change it. The attribute `consecutive_poll_failures` counts the failed polls since the last successful one and resets to 0 after a successful poll. Like the other sensors, it becomes unavailable after 3 consecutive failed polls. The value is not restored after a restart; it requires a new successful poll.
+- Last update: **diagnostic** timestamp sensor (enabled by default) showing when the battery was last read completely. The timestamp is provided by `bydhvs` and is UTC; Home Assistant displays it in the local time zone. Failed polls do not change it. The attribute `consecutive_poll_failures` counts the failed polls since the last successful one and resets to 0 after a successful poll. Like the other sensors, it becomes unavailable after 3 consecutive failed polls. The value is not restored after a restart; it requires a new successful poll.
 - Tower Balancing Status: hex bitmask of the cells that are currently balancing (one bit per cell). It is a **diagnostic** entity and disabled by default for new installations; the Balancing Count sensor shows the number of balancing cells.
 
 ## Firmware Update Check

@@ -1,4 +1,4 @@
-"""Tests for the Last Successful Poll diagnostic sensor."""
+"""Tests for the Last update diagnostic sensor."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from custom_components.byd_hvs.const import (
     SHOW_TOWERS,
 )
 from custom_components.byd_hvs.coordinator import BYDHVSDataUpdateCoordinator
-from custom_components.byd_hvs.sensor import BYDLastSuccessfulPollSensor
+from custom_components.byd_hvs.sensor import BYDLastUpdateSensor
 from custom_components.byd_hvs.sensor import async_setup_entry as async_setup_sensors
 
 from .conftest import FakeBYDHVS, make_battery_data, make_config_entry
@@ -54,17 +54,17 @@ async def test_sensor_metadata(hass: HomeAssistant) -> None:
     """The sensor is an enabled diagnostic timestamp sensor for one battery."""
     fake = FakeBYDHVS(data=_data(FIRST_POLL))
     coordinator = await _setup(hass, fake)
-    sensor = BYDLastSuccessfulPollSensor(coordinator, fake)
+    sensor = BYDLastUpdateSensor(coordinator, fake)
 
-    assert sensor.unique_id == f"byd_{fake.hvs_serial}_last_successful_poll"
+    assert sensor.unique_id == f"byd_{fake.hvs_serial}_last_update"
     assert sensor.entity_category == EntityCategory.DIAGNOSTIC
     assert sensor.device_class == SensorDeviceClass.TIMESTAMP
     assert sensor.state_class is None
     assert sensor.icon == "mdi:clock-check-outline"
     assert sensor.entity_registry_enabled_default is True
-    assert sensor.entity_id == "sensor.byd_last_successful_poll"
-    assert sensor.translation_key == "last_successful_poll"
-    assert sensor.name == "Last Successful Poll"
+    assert sensor.entity_id == "sensor.byd_last_update"
+    assert sensor.translation_key == "last_update"
+    assert sensor.name == "Last update"
 
 
 @pytest.mark.asyncio
@@ -72,7 +72,7 @@ async def test_sensor_displays_library_timestamp(hass: HomeAssistant) -> None:
     """The sensor shows the unchanged timestamp and a failure count of zero."""
     fake = FakeBYDHVS(data=_data(FIRST_POLL))
     coordinator = await _setup(hass, fake)
-    sensor = BYDLastSuccessfulPollSensor(coordinator, fake)
+    sensor = BYDLastUpdateSensor(coordinator, fake)
 
     assert sensor.native_value == FIRST_POLL
     # Attach platform data as Home Assistant does before writing the state.
@@ -97,7 +97,7 @@ async def test_sensor_is_unknown_before_first_successful_poll(
     ):
         coordinator = BYDHVSDataUpdateCoordinator(hass, make_config_entry())
 
-    sensor = BYDLastSuccessfulPollSensor(coordinator, fake)
+    sensor = BYDLastUpdateSensor(coordinator, fake)
     assert coordinator.data is None
     assert sensor.native_value is None
     assert sensor.extra_state_attributes == {"consecutive_poll_failures": 0}
@@ -114,7 +114,7 @@ async def test_sensor_keeps_timestamp_during_failures_and_updates_on_recovery(
     """Failed polls increase the counter; a successful poll resets it."""
     fake = FakeBYDHVS(data=_data(FIRST_POLL))
     coordinator = await _setup(hass, fake)
-    sensor = BYDLastSuccessfulPollSensor(coordinator, fake)
+    sensor = BYDLastUpdateSensor(coordinator, fake)
 
     fake.error = BYDHVSTimeoutError("battery did not reply")
     for count in (1, 2):
@@ -143,7 +143,7 @@ async def test_sensor_keeps_timestamp_during_failures_and_updates_on_recovery(
 async def test_setup_adds_one_sensor(
     hass: HomeAssistant, optional_sensors: bool
 ) -> None:
-    """Sensor setup adds exactly one Last Successful Poll sensor."""
+    """Sensor setup adds exactly one Last update sensor."""
     fake = FakeBYDHVS(data=_data(FIRST_POLL))
     entry = make_config_entry(
         data={
@@ -166,7 +166,7 @@ async def test_setup_adds_one_sensor(
     ):
         await async_setup_sensors(hass, entry, added_entities.extend)
 
-    sensors = [e for e in added_entities if isinstance(e, BYDLastSuccessfulPollSensor)]
+    sensors = [e for e in added_entities if isinstance(e, BYDLastUpdateSensor)]
     assert len(sensors) == 1
     assert sensors[0].coordinator is coordinator
 
@@ -174,7 +174,7 @@ async def test_setup_adds_one_sensor(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("language", "expected"),
-    [("en", "Last Successful Poll"), ("de", "Letzte erfolgreiche Abfrage")],
+    [("en", "Last update"), ("de", "Letzte Aktualisierung")],
 )
 async def test_sensor_name_is_translated(
     hass: HomeAssistant, language: str, expected: str
@@ -186,20 +186,18 @@ async def test_sensor_name_is_translated(
         / f"{language}.json"
     )
     translations = json.loads(path.read_text(encoding="utf-8"))
-    name = translations["entity"]["sensor"]["last_successful_poll"]["name"]
+    name = translations["entity"]["sensor"]["last_update"]["name"]
     assert name == expected
 
     fake = FakeBYDHVS(data=_data(FIRST_POLL))
     coordinator = await _setup(hass, fake)
-    sensor = BYDLastSuccessfulPollSensor(coordinator, fake)
+    sensor = BYDLastUpdateSensor(coordinator, fake)
 
     # Simulate the platform data Home Assistant provides when adding the entity.
     platform_data = SimpleNamespace(
-        platform_translations={
-            "component.byd_hvs.entity.sensor.last_successful_poll.name": name
-        }
+        platform_translations={"component.byd_hvs.entity.sensor.last_update.name": name}
     )
     sensor.platform_data = platform_data  # type: ignore[assignment]
     assert sensor.name == expected
     # The suggested entity ID stays the same in every language.
-    assert sensor.entity_id == "sensor.byd_last_successful_poll"
+    assert sensor.entity_id == "sensor.byd_last_update"

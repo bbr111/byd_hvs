@@ -49,8 +49,8 @@
   },
   "entity": {
     "sensor": {
-      "last_successful_poll": {
-        "name": "Last Successful Poll"
+      "last_update": {
+        "name": "Last update"
       }
     }
   }

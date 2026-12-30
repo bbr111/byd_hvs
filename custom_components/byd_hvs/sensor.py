@@ -401,7 +401,7 @@ async def async_setup_entry(
         _LOGGER.debug("No tower data available yet; will populate on next update")
 
     # One diagnostic sensor per battery, independent of the selected options.
-    sensors.append(BYDLastSuccessfulPollSensor(coordinator, byd_hvs))
+    sensors.append(BYDLastUpdateSensor(coordinator, byd_hvs))
 
     # Tower sensors
     if show_towers:
@@ -902,7 +902,7 @@ class BYDBaseSensor(CoordinatorEntity, SensorEntity):
         }
 
 
-class BYDLastSuccessfulPollSensor(BYDBaseSensor):
+class BYDLastUpdateSensor(BYDBaseSensor):
     """UTC timestamp of the last complete BYD polling cycle.
 
     The timestamp is provided by bydhvs and belongs to the same snapshot as
@@ -914,13 +914,14 @@ class BYDLastSuccessfulPollSensor(BYDBaseSensor):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:clock-check-outline"
-    _attr_translation_key = "last_successful_poll"
+    # Use the same name as Home Assistant core integrations such as solarlog.
+    _attr_translation_key = "last_update"
 
     def __init__(self, coordinator, battery: bydhvs.BYDHVS) -> None:
         """Initialize the diagnostic sensor for one battery."""
         super().__init__(coordinator, battery)
         # Suggest the same historic entity_id scheme as the other sensors.
-        self._set_names("Last Successful Poll", "Last Successful Poll")
+        self._set_names("Last update", "Last update")
 
     @property
     def name(self):
@@ -937,7 +938,7 @@ class BYDLastSuccessfulPollSensor(BYDBaseSensor):
     @property
     def unique_id(self):
         """Return a unique ID based on the battery serial number."""
-        return f"byd_{self._battery.hvs_serial}_last_successful_poll"
+        return f"byd_{self._battery.hvs_serial}_last_update"
 
     @property
     def native_value(self):
