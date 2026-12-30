@@ -46,5 +46,12 @@
     "error": {
       "too_low": "Value is too low (minimum 10 seconds)"
     }
+  },
+  "entity": {
+    "sensor": {
+      "last_successful_poll": {
+        "name": "Last Successful Poll"
+      }
+    }
   }
 }

@@ -914,12 +914,25 @@ class BYDLastSuccessfulPollSensor(BYDBaseSensor):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:clock-check-outline"
+    _attr_translation_key = "last_successful_poll"
 
     def __init__(self, coordinator, battery: bydhvs.BYDHVS) -> None:
         """Initialize the diagnostic sensor for one battery."""
         super().__init__(coordinator, battery)
         # Suggest the same historic entity_id scheme as the other sensors.
         self._set_names("Last Successful Poll", "Last Successful Poll")
+
+    @property
+    def name(self):
+        """Return the translated name, falling back to the English name."""
+        # BYDBaseSensor.name returns fixed English names for the other sensors.
+        # Use the translations Home Assistant loaded for this sensor instead.
+        if self.platform_data is not None:
+            key = f"component.{DOMAIN}.entity.sensor.{self.translation_key}.name"
+            translated = self.platform_data.platform_translations.get(key)
+            if translated:
+                return translated
+        return self._entity_name
 
     @property
     def unique_id(self):
