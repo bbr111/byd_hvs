@@ -53,6 +53,12 @@ class BYDHVSDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=scan_interval),
         )
 
+    @property
+    def consecutive_poll_failures(self) -> int:
+        """Return the number of failed polls since the last successful poll."""
+        # Read-only access for sensors; only the polling logic changes the counter.
+        return self._consecutive_poll_failures
+
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch fresh data from the BYD HVS battery.
 

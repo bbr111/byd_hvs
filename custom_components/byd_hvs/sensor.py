@@ -400,6 +400,9 @@ async def async_setup_entry(
     if not towers:
         _LOGGER.debug("No tower data available yet; will populate on next update")
 
+    # One diagnostic sensor per battery, independent of the selected options.
+    sensors.append(BYDLastUpdateSensor(coordinator, byd_hvs))
+
     # Tower sensors
     if show_towers:
         sensors.extend(
@@ -897,6 +900,60 @@ class BYDBaseSensor(CoordinatorEntity, SensorEntity):
             "model": self._battery.hvs_batt_type_string,
             "sw_version": self._battery.hvs_bms,
         }
+
+
+class BYDLastUpdateSensor(BYDBaseSensor):
+    """UTC timestamp of the last complete BYD polling cycle.
+
+    The timestamp is provided by bydhvs and belongs to the same snapshot as
+    the other battery values. Tolerated failures may keep cached sensor values
+    available, but this timestamp is not refreshed. Normal coordinator
+    availability still applies.
+    """
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:clock-check-outline"
+    # Use the same name as Home Assistant core integrations such as solarlog.
+    _attr_translation_key = "last_update"
+
+    def __init__(self, coordinator, battery: bydhvs.BYDHVS) -> None:
+        """Initialize the diagnostic sensor for one battery."""
+        super().__init__(coordinator, battery)
+        # Suggest the same historic entity_id scheme as the other sensors.
+        self._set_names("Last update", "Last update")
+
+    @property
+    def name(self):
+        """Return the translated name, falling back to the English name."""
+        # BYDBaseSensor.name returns fixed English names for the other sensors.
+        # Use the translations Home Assistant loaded for this sensor instead.
+        if self.platform_data is not None:
+            key = f"component.{DOMAIN}.entity.sensor.{self.translation_key}.name"
+            translated = self.platform_data.platform_translations.get(key)
+            if translated:
+                return translated
+        return self._entity_name
+
+    @property
+    def unique_id(self):
+        """Return a unique ID based on the battery serial number."""
+        return f"byd_{self._battery.hvs_serial}_last_update"
+
+    @property
+    def native_value(self):
+        """Return the timestamp reported by bydhvs, or None before any data."""
+        # Before the first successful poll, the coordinator has no data yet.
+        data = self.coordinator.data or {}
+        # Only display the library value; never compute a separate timestamp.
+        return data.get("last_successful_poll")
+
+    @property
+    def extra_state_attributes(self):
+        """Return the number of failed polls since the last successful one."""
+        # Expose the coordinator's read-only count so automations can see
+        # tolerated failures even while the sensor remains available.
+        return {"consecutive_poll_failures": self.coordinator.consecutive_poll_failures}
 
 
 class BYDBatterySensor(BYDBaseSensor):
