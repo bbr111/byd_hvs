@@ -1,0 +1,159 @@
+name: Build and upload HACS release ZIP
+
+on:
+  release:
+    types: [published]
+  # Manual run to backfill an existing release, for example 0.9.2.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach the ZIP to (for example 0.9.2)"
+        required: true
+        type: string
+  # Test-build the archive on relevant changes; pull requests never upload to a release.
+  pull_request:
+    paths:
+      - .github/workflows/release-zip.yml
+      - hacs.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-zip-${{ github.event.release.tag_name || inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build release ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag || '' }}
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
+    steps:
+      - name: Verify that the release exists
+        id: verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            exit 0
+          fi
+          # Pass the input through the environment and allow only normal version tags.
+          if [[ ! "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([A-Za-z0-9.-]*)$ ]]; then
+            echo "::error::Invalid release tag: $RELEASE_TAG"
+            exit 1
+          fi
+          # This workflow attaches files to an existing published release and never creates one.
+          gh api --method GET "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --silent
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the release tag
+        uses: actions/checkout@v7
+        with:
+          # Build from the tag itself, not from the branch selected for a manual run.
+          ref: ${{ steps.verify.outputs.tag && format('refs/tags/{0}', steps.verify.outputs.tag) || github.sha }}
+          persist-credentials: false
+
+      - name: Verify version and build ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep packaging inline so it also works when an old tag predates this workflow.
+          python3 - <<'PY'
+          import io
+          import json
+          import os
+          from pathlib import Path, PurePosixPath
+          import subprocess
+          import tarfile
+          import zipfile
+
+          component = Path("custom_components/byd_hvs")
+          prefix = component.as_posix() + "/"
+          asset = "byd_hvs.zip"
+          tag = os.environ.get("RELEASE_TAG", "")
+
+          # Refuse to publish files whose manifest names a different version.
+          version = json.loads((component / "manifest.json").read_text(encoding="utf-8"))["version"]
+          if tag and tag not in (version, "v" + version):
+              raise SystemExit(f"::error::Tag {tag!r} does not match manifest version {version!r}")
+
+          # The asset name must match what HACS and the Marketplace expect.
+          hacs = json.loads(Path("hacs.json").read_text(encoding="utf-8"))
+          if hacs.get("zip_release") and hacs.get("filename") != asset:
+              raise SystemExit(f"::error::hacs.json filename must be {asset!r}")
+
+          output = Path(os.environ["RUNNER_TEMP"]) / asset
+          # Package only tracked files, excluding caches and untracked local files.
+          archive = subprocess.check_output(["git", "archive", "--format=tar", "HEAD", component.as_posix()])
+          names = []
+          with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as source:
+              with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as target:
+                  for member in source:
+                      if member.isdir():
+                          continue
+                      if not member.isfile() or not member.name.startswith(prefix):
+                          raise SystemExit(f"::error::Unexpected file in integration: {member.name}")
+                      # HACS extracts the ZIP directly into custom_components/byd_hvs,
+                      # so manifest.json and __init__.py must be at the root of the archive.
+                      name = member.name[len(prefix):]
+                      if "__pycache__" in PurePosixPath(name).parts or name.endswith((".pyc", ".pyo")):
+                          continue
+                      extracted = source.extractfile(member)
+                      if extracted is None:
+                          raise SystemExit(f"::error::Could not read {member.name}")
+                      # Fixed timestamps make repeated builds of the same tag reproducible.
+                      info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                      info.compress_type = zipfile.ZIP_DEFLATED
+                      info.external_attr = 0o100644 << 16
+                      target.writestr(info, extracted.read())
+                      names.append(name)
+
+          for required in ("manifest.json", "__init__.py"):
+              if required not in names:
+                  raise SystemExit(f"::error::{required} is missing from the root of the ZIP")
+          with zipfile.ZipFile(output) as check:
+              if check.testzip() is not None:
+                  raise SystemExit("::error::The generated ZIP is corrupt")
+          print(f"Built {output.name} with {len(names)} files:")
+          print("\n".join(names))
+          PY
+
+      - name: Store ZIP for upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: byd_hvs-release
+          path: ${{ runner.temp }}/byd_hvs.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  upload:
+    name: Upload ZIP to release
+    needs: build
+    if: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download built ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: byd_hvs-release
+          path: ${{ runner.temp }}/release
+
+      - name: Upload ZIP to GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Do not use --clobber: replacing an asset would delete it and reset its download count.
+          # If the asset already exists, this step fails and leaves the existing file untouched.
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/release/byd_hvs.zip" --repo "$GITHUB_REPOSITORY"
