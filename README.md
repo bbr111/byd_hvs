@@ -4,9 +4,6 @@
 
 This custom integration allows you to monitor and interact with your BYD HVS Battery system through Home Assistant. It provides real-time data on battery status, cell voltages, temperatures, and more.
 
-> [!IMPORTANT]
-> **Updated to 0.4.14?** Some entities may show **"Disabled by device"** or now have a `_2` suffix in their entity ID (e.g. `sensor.byd_battery_temperature_2`), including cell voltage and cell temperature sensors. Please update to **0.4.15** or later, see [Upgrading from 0.4.14](#upgrading-from-0414).
-
 ## Table of Contents
 
 - [Features](#features)
